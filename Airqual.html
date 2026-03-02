@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AirSense Ultimate</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Poppins',sans-serif;}
+
+body{
+    min-height:100vh;
+    background:linear-gradient(135deg,#4facfe,#00f2fe);
+    color:white;
+    display:flex;
+    justify-content:center;
+    padding:40px 10px;
+}
+
+.container{
+    width:100%;
+    max-width:1100px;
+    backdrop-filter:blur(20px);
+    background:rgba(255,255,255,0.15);
+    border-radius:25px;
+    padding:30px;
+    box-shadow:0 25px 50px rgba(0,0,0,0.2);
+}
+
+header{text-align:center;margin-bottom:30px;}
+header h1{font-size:38px;font-weight:800;}
+#greeting{margin-top:10px;font-weight:400;}
+
+.search-box{
+    display:flex;
+    gap:10px;
+    margin-bottom:30px;
+}
+.search-box input{
+    flex:1;
+    padding:15px;
+    border:none;
+    border-radius:15px;
+    outline:none;
+}
+.search-box button{
+    padding:15px 25px;
+    border:none;
+    border-radius:15px;
+    background:#00c853;
+    color:white;
+    font-weight:600;
+    cursor:pointer;
+}
+
+.card{
+    background:rgba(255,255,255,0.25);
+    padding:25px;
+    border-radius:20px;
+    margin-bottom:30px;
+    backdrop-filter:blur(10px);
+}
+
+.aqi-value{
+    font-size:80px;
+    font-weight:800;
+}
+
+.sensor-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+    gap:15px;
+    margin-top:20px;
+}
+
+.sensor-card{
+    background:rgba(255,255,255,0.2);
+    padding:15px;
+    border-radius:15px;
+    text-align:center;
+}
+
+.value{font-size:22px;font-weight:700;}
+.timestamp{font-size:14px;opacity:0.8;margin-top:10px;}
+.no-data{color:#ffeb3b;font-weight:600;}
+
+iframe{
+    width:100%;
+    height:300px;
+    border:none;
+    border-radius:20px;
+    margin-top:15px;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<header>
+    <h1>🌿 AirSense Ultimate</h1>
+    <h2 id="greeting"></h2>
+</header>
+
+<div class="search-box">
+    <input type="text" id="addressInput" placeholder="Rechercher une adresse...">
+    <button onclick="searchAddress()">Rechercher</button>
+</div>
+
+<div class="card">
+    <h3>📍 Votre position actuelle</h3>
+    <p id="currentCity">Détection...</p>
+    <p id="coords"></p>
+    <iframe id="currentMap"></iframe>
+</div>
+
+<div class="card">
+    <h3>🌿 Mesure locale</h3>
+    <div class="aqi-value">42</div>
+    <div>Qualité : Excellente</div>
+    <div class="timestamp">Mesuré maintenant</div>
+
+    <div class="sensor-grid">
+        <div class="sensor-card">CO₂<div class="value">620 ppm</div></div>
+        <div class="sensor-card">PM2.5<div class="value">12 µg/m³</div></div>
+        <div class="sensor-card">Temp<div class="value">23°C</div></div>
+        <div class="sensor-card">Humidité<div class="value">45%</div></div>
+    </div>
+</div>
+
+<div id="searchResult"></div>
+
+<div class="card">
+    <canvas id="airChart"></canvas>
+</div>
+
+</div>
+
+<script>
+
+/* UTILISATEUR */
+function initUser(){
+    let username = localStorage.getItem("airSenseUser");
+    if(!username){
+        username = prompt("Entrez votre prénom :");
+        if(username && username.trim()!==""){
+            localStorage.setItem("airSenseUser",username);
+        } else {
+            username="Utilisateur";
+        }
+    }
+    document.getElementById("greeting").innerHTML =
+        `Bonjour <span style="font-weight:600;color:#ffeb3b">${username}</span> 👋`;
+}
+initUser();
+
+/* BASE SIMULÉE */
+const measurementsDB=[
+{
+lat:48.8566,lon:2.3522,city:"Paris",
+aqi:55,co2:700,pm25:20,temp:21,humidity:50,
+timestamp:"2026-02-23 14:32"
+}
+];
+
+/* GEOLOCALISATION */
+if(navigator.geolocation){
+navigator.geolocation.getCurrentPosition(pos=>{
+const lat=pos.coords.latitude;
+const lon=pos.coords.longitude;
+
+document.getElementById("coords").innerText=
+"Lat:"+lat.toFixed(4)+" | Lon:"+lon.toFixed(4);
+
+document.getElementById("currentMap").src=
+`https://maps.google.com/maps?q=${lat},${lon}&z=15&output=embed`;
+
+fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`)
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("currentCity").innerText=
+data.address.city||data.address.town||data.address.village||"Lieu détecté";
+});
+});
+}
+
+/* RECHERCHE ADRESSE */
+function searchAddress(){
+const address=document.getElementById("addressInput").value;
+
+fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${address}`)
+.then(res=>res.json())
+.then(data=>{
+if(data.length===0){
+document.getElementById("searchResult").innerHTML=
+"<div class='card'>Adresse non trouvée.</div>";
+return;
+}
+const lat=parseFloat(data[0].lat);
+const lon=parseFloat(data[0].lon);
+checkMeasurement(lat,lon);
+});
+}
+
+function checkMeasurement(lat,lon){
+let found=null;
+measurementsDB.forEach(entry=>{
+const distance=Math.sqrt(
+Math.pow(lat-entry.lat,2)+
+Math.pow(lon-entry.lon,2)
+);
+if(distance<0.05){found=entry;}
+});
+
+if(found){
+document.getElementById("searchResult").innerHTML=`
+<div class="card">
+<h3>🌍 ${found.city}</h3>
+<div class="aqi-value">${found.aqi}</div>
+<div>Indice AQI</div>
+<div class="timestamp">Dernière mesure : ${found.timestamp}</div>
+<div class="sensor-grid">
+<div class="sensor-card">CO₂<div class="value">${found.co2} ppm</div></div>
+<div class="sensor-card">PM2.5<div class="value">${found.pm25} µg/m³</div></div>
+<div class="sensor-card">Temp<div class="value">${found.temp}°C</div></div>
+<div class="sensor-card">Humidité<div class="value">${found.humidity}%</div></div>
+</div>
+</div>`;
+}
+else{
+document.getElementById("searchResult").innerHTML=`
+<div class="card">
+<div class="no-data">❌ Aucune donnée disponible ici.</div>
+<div class="timestamp">Aucun utilisateur n'a encore effectué de mesure.</div>
+</div>`;
+}
+}
+
+/* GRAPH */
+const ctx=document.getElementById('airChart');
+new Chart(ctx,{
+type:'line',
+data:{
+labels:['10h','11h','12h','13h','14h','15h'],
+datasets:[{
+label:'PM2.5',
+data:[12,18,15,22,14,10],
+borderColor:'white',
+backgroundColor:'rgba(255,255,255,0.3)',
+fill:true,
+tension:0.4
+}]
+},
+options:{
+plugins:{legend:{labels:{color:'white'}}},
+scales:{
+x:{ticks:{color:'white'}},
+y:{ticks:{color:'white'}}
+}
+}
+});
+
+</script>
+</body>
+</html>
